@@ -459,6 +459,7 @@ class KubernetesDriverBase(base_driver.ProvisioningDriverBase):
             shared_data_read_only_mode=shared_data_read_only_mode,
             sec_context_fsgroup=self.cluster_config.get('secContextFsGroup', ''),
             sec_context_supplemental_groups=self.cluster_config.get('secContextSupplementalGroups', ''),
+            seccomp_profile=provisioning_config.get('seccomp_profile', 'RuntimeDefault'),
         ))
         deployment_dict = yaml.safe_load(deployment_yaml)
 

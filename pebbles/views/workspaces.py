@@ -805,6 +805,35 @@ class WorkspaceModifyCluster(restful.Resource):
         return new_cluster
 
 
+class WorkspaceModifySeccompProfile(restful.Resource):
+    parser = reqparse.RequestParser()
+    parser.add_argument('new_profile', type=str, required=True)
+
+    @auth.login_required
+    @requires_admin
+    def put(self, workspace_id):
+        args = self.parser.parse_args()
+
+        workspace = Workspace.query.filter_by(id=workspace_id).first()
+
+        if not workspace:
+            logging.warning('workspace %s does not exist', workspace_id)
+            return dict(error='The workspace does not exist'), 404
+
+        new_profile = args.new_profile
+        if new_profile not in ('RuntimeDefault', 'Unconfined'):
+            logging.warning('rejecting unknown seccomp profile "%s" for workspace %s', new_profile, workspace_id)
+            return dict(error='unknown seccomp profile %s' % new_profile), 422
+
+        workspace_config = workspace.config
+        workspace_config['seccomp_profile'] = new_profile
+        workspace.config = workspace_config
+
+        db.session.commit()
+
+        return new_profile
+
+
 class WorkspaceModifyMembershipExpiryPolicy(restful.Resource):
 
     @auth.login_required

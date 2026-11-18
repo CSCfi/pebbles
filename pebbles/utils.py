@@ -152,6 +152,7 @@ def get_provisioning_config(application):
 
     # global settings from workspace
     provisioning_config['scheduler_tolerations'] = application.workspace.config.get('scheduler_tolerations', [])
+    provisioning_config['seccomp_profile'] = application.workspace.config.get('seccomp_profile', 'RuntimeDefault')
     try:
         provisioning_config['user_work_folder_size_gib'] = int(application.workspace.config.get(
             'user_work_folder_size_gib',

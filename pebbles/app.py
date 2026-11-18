@@ -121,7 +121,7 @@ def init_api(app: Flask):
     from pebbles.views.workspaces import (
         WorkspaceClearMembers, WorkspaceTransferOwnership, WorkspaceAccounting,
         WorkspaceMemoryLimitGiB, WorkspaceModifyUserFolderSize,
-        WorkspaceModifyCluster,
+        WorkspaceModifyCluster, WorkspaceModifySeccompProfile,
         WorkspaceClearExpiredMembers, WorkspaceModifyMembershipExpiryPolicy,
         WorkspaceModifyMembershipJoinPolicy,
         WorkspaceCreateVolumeTasks, WorkspaceModifyExpiryTs,
@@ -153,6 +153,7 @@ def init_api(app: Flask):
     api.add_resource(WorkspaceModifyUserFolderSize,
                      api_root + '/workspaces/<string:workspace_id>/user_work_folder_size_gib')
     api.add_resource(WorkspaceModifyCluster, api_root + '/workspaces/<string:workspace_id>/cluster')
+    api.add_resource(WorkspaceModifySeccompProfile, api_root + '/workspaces/<string:workspace_id>/seccomp_profile')
     api.add_resource(WorkspaceModifyMembershipExpiryPolicy,
                      api_root + '/workspaces/<string:workspace_id>/membership_expiry_policy')
     api.add_resource(WorkspaceModifyMembershipJoinPolicy,

@@ -30,6 +30,8 @@ spec:
               topologyKey: "kubernetes.io/hostname"
       securityContext:
         fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: {{ seccomp_profile }}
         {% if sec_context_fsgroup %}
         fsGroup: {{ sec_context_fsgroup }}
         {% endif %}

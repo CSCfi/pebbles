@@ -1340,6 +1340,29 @@ def test_workspace_user_folder_size(rmaker: RequestMaker, pri_data: PrimaryData)
     assert response.json['config']['user_work_folder_size_gib'] == 1276
 
 
+def test_workspace_seccomp_profile(rmaker: RequestMaker, pri_data: PrimaryData):
+    path = '/api/v1/workspaces/%s/seccomp_profile' % pri_data.known_workspace_id
+
+    # Authenticated workspace owner
+    response = rmaker.make_authenticated_workspace_owner_request(
+        method='PUT', path=path, data=json.dumps(dict(new_profile='Unconfined')))
+    assert response.status_code == 403
+
+    # Admin, unknown profile
+    response = rmaker.make_authenticated_admin_request(
+        method='PUT', path=path, data=json.dumps(dict(new_profile='unconfined')))
+    assert response.status_code == 422
+
+    # Admin, legal request
+    response = rmaker.make_authenticated_admin_request(
+        method='PUT', path=path, data=json.dumps(dict(new_profile='Unconfined')))
+    assert response.status_code == 200
+
+    response = rmaker.make_authenticated_admin_request(
+        method='GET', path='/api/v1/workspaces/%s' % pri_data.known_workspace_id, data=json.dumps({}))
+    assert response.json['config']['seccomp_profile'] == 'Unconfined'
+
+
 def test_workspace_memory_limit_gib(rmaker: RequestMaker, pri_data: PrimaryData):
     # Anonymous
     response = rmaker.make_request(
