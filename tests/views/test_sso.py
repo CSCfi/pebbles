@@ -5,6 +5,7 @@ import time
 from datetime import timezone, datetime
 
 import jwt
+import pytest
 import responses
 import yaml
 from cryptography.hazmat.backends import default_backend
@@ -68,7 +69,7 @@ AUTH_CONFIG = dict(
     )
 )
 
-TERMS_HTML = 'TERMS {{ title }}'
+TERMS_HTML = 'TERMS {{ title }}{% if updated %} UPDATED{% endif %} version={{ version }}.'
 LOGIN_HTML = 'LOGIN {{ username }} {{ token }} '
 
 
@@ -219,20 +220,30 @@ def test_sso_missing_userinfo(pri_data: PrimaryData):
     assert res.status_code == 500
 
 
+@pytest.mark.parametrize('version, stored_version', [('', None), ('v2', 'v2')])
 @responses.activate
-def test_sso_success(pri_data: PrimaryData):
+def test_sso_success(pri_data: PrimaryData, version, stored_version):
     add_default_responses()
+    current_app.config['AGREEMENT_VERSION'] = version
     # new user, need to agree to terms and conditions
     res = make_mocked_request(
         path='/oauth2',
     )
     assert res.status_code == 200
     assert 'TERMS' in res.text
+    assert 'UPDATED' not in res.text
+    assert 'version=%s.' % version in res.text
+    assert not User.query.filter_by(ext_id='ex1/user-1').first()
+
+    # agreeing to another version than the current one does not count
+    res = make_mocked_request(path='/oauth2?agreement_sign=signed&agreement_version=v1')
+    assert 'TERMS' in res.text
+    assert 'UPDATED' in res.text
     assert not User.query.filter_by(ext_id='ex1/user-1').first()
 
     # agree to ToC and check that user was created
     res = make_mocked_request(
-        path='/oauth2?agreement_sign=signed',
+        path='/oauth2?agreement_sign=signed&agreement_version=%s' % version,
     )
     assert res.status_code == 200
     assert 'LOGIN' in res.text
@@ -240,6 +251,12 @@ def test_sso_success(pri_data: PrimaryData):
     u = User.query.filter_by(ext_id='ex1/user-1').first()
     assert u
     assert len(WorkspaceMembership.query.filter_by(user_id=u.id).all()) == 1
+    assert u.tc_acceptance_date
+    assert u.tc_agreement_version == stored_version
+
+    # the new user is not asked again
+    res = make_mocked_request(path='/oauth2')
+    assert 'LOGIN' in res.text
 
 
 @responses.activate
@@ -397,13 +414,15 @@ def test_existing_user(pri_data: PrimaryData):
     assert User.query.filter_by(ext_id='ex1/user-1').first().last_login_ts > time.time() - 1
 
 
+@pytest.mark.parametrize('version', ['', 'v2'])
 @responses.activate
-def test_existing_user_toc_not_signed(pri_data: PrimaryData):
+def test_existing_user_toc_not_signed(pri_data: PrimaryData, version):
     add_default_responses()
 
     u1 = User('ex1/user-1')
     db.session.add(u1)
     db.session.commit()
+    current_app.config['AGREEMENT_VERSION'] = version
 
     # existing user bounced back to ToC dialog
     res = make_mocked_request(
@@ -411,14 +430,50 @@ def test_existing_user_toc_not_signed(pri_data: PrimaryData):
     )
     assert res.status_code == 200
     assert 'TERMS' in res.text
+    assert 'UPDATED' not in res.text
 
     # existing user agrees to ToC
     res = make_mocked_request(
-        path='/oauth2?agreement_sign=signed',
+        path='/oauth2?agreement_sign=signed&agreement_version=%s' % version,
     )
     assert res.status_code == 200
     assert 'LOGIN' in res.text
     assert 'ex1/user-1' in res.text
+
+    # accepted terms are not asked for again
+    res = make_mocked_request(path='/oauth2')
+    assert 'LOGIN' in res.text
+
+
+@responses.activate
+def test_existing_user_toc_updated(pri_data: PrimaryData):
+    add_default_responses()
+
+    u1 = User('ex1/user-1')
+    u1.tc_acceptance_date = datetime.now(timezone.utc)
+    u1.tc_agreement_version = 'v1'
+    db.session.add(u1)
+    db.session.commit()
+    current_app.config['AGREEMENT_VERSION'] = 'v2'
+
+    # accepted another version of the terms, bounced back to ToC dialog
+    res = make_mocked_request(path='/oauth2')
+    assert res.status_code == 200
+    assert 'TERMS' in res.text
+    assert 'UPDATED' in res.text
+
+    # an acceptance that does not name the current version is asked again
+    for stale in ('', '&agreement_version=v1'):
+        res = make_mocked_request(path='/oauth2?agreement_sign=signed' + stale)
+        assert 'TERMS' in res.text
+    assert db.session.get(User, u1.id).tc_agreement_version == 'v1'
+
+    res = make_mocked_request(path='/oauth2?agreement_sign=signed&agreement_version=v2')
+    assert res.status_code == 200
+    assert 'LOGIN' in res.text
+
+    res = make_mocked_request(path='/oauth2')
+    assert 'LOGIN' in res.text
 
 
 @responses.activate
@@ -473,21 +528,24 @@ def test_require_email_in_userinfo(pri_data: PrimaryData):
     assert res.status_code == 422
 
 
+@pytest.mark.parametrize('terms_accepted', [True, False])
 @responses.activate
-def test_blocked_user_cannot_log_in(pri_data: PrimaryData):
+def test_blocked_user_cannot_log_in(pri_data: PrimaryData, terms_accepted):
     add_default_responses()
 
     # Add the default user in advance to the database and mark it blocked. Login should be denied.
     u1 = User('ex1/user-1')
-    u1.tc_acceptance_date = datetime.now(timezone.utc)
+    if terms_accepted:
+        u1.tc_acceptance_date = datetime.now(timezone.utc)
     u1.is_blocked = True
     db.session.add(u1)
     db.session.commit()
 
-    res = make_mocked_request(
-        path='/oauth2',
-    )
-    assert res.status_code == 403
+    # a blocked user is not asked to accept the terms either
+    for path in ('/oauth2', '/oauth2?agreement_sign=signed&agreement_version='):
+        res = make_mocked_request(path=path)
+        assert res.status_code == 403
+    assert bool(db.session.get(User, u1.id).tc_acceptance_date) is terms_accepted
 
 
 @responses.activate

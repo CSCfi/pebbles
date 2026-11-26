@@ -1,7 +1,6 @@
 import logging
 import time
 import uuid
-from datetime import timezone, datetime
 
 import jwt
 import requests
@@ -11,23 +10,27 @@ from jwt import PyJWK
 
 from pebbles.models import db, User
 from pebbles.utils import load_auth_config
-from pebbles.views.commons import create_user, is_workspace_manager, EXT_ID_PREFIX_DELIMITER
+from pebbles.views.commons import accept_terms, answers_current_terms, create_user, has_accepted_terms, \
+    is_workspace_manager, terms_were_updated, EXT_ID_PREFIX_DELIMITER
 
 
-def render_terms_and_conditions():
+def render_terms_and_conditions(updated=False):
     return render_template(
         'terms.html',
         title=current_app.config['AGREEMENT_TITLE'],
         terms_link=current_app.config['AGREEMENT_TERMS_PATH'],
         cookies_link=current_app.config['AGREEMENT_COOKIES_PATH'],
         privacy_link=current_app.config['AGREEMENT_PRIVACY_PATH'],
-        logo_path=current_app.config['AGREEMENT_LOGO_PATH']
+        logo_path=current_app.config['AGREEMENT_LOGO_PATH'],
+        updated=updated,
+        version=current_app.config['AGREEMENT_VERSION'],
     )
 
 
 def oauth2_login():
     parser = reqparse.RequestParser()
     parser.add_argument('agreement_sign', type=str, default=False, location='args')
+    parser.add_argument('agreement_version', type=str, location='args')
     args = parser.parse_args()
     if not current_app.config['OAUTH2_LOGIN_ENABLED']:
         logging.warning('Login abort: oauth2 not enabled')
@@ -172,8 +175,8 @@ def oauth2_login():
 
     # New users: Send agreement to user to sign, create User object after signing
     if not user:
-        if not args.agreement_sign:
-            return render_terms_and_conditions()
+        if not answers_current_terms(args.agreement_sign, args.agreement_version):
+            return render_terms_and_conditions(updated=terms_were_updated(user, args.agreement_sign))
         elif args.agreement_sign == 'signed':
             # create user using the highest priority id attribute value that was present in userinfo
             ext_id = prefix + EXT_ID_PREFIX_DELIMITER + id_attribute_values[0][1].lower()
@@ -183,17 +186,21 @@ def oauth2_login():
                 email_id=email_id,
                 annotations=selected_method.get('userAnnotations')
             )
-            user.tc_acceptance_date = datetime.now(timezone.utc)
+            accept_terms(user)
             user.workspace_quota = selected_method.get('defaultWorkspaceQuota', 0)
             logging.info('Created new user with ext_id %s' % ext_id)
             db.session.commit()
 
+    if user and user.is_blocked:
+        logging.warning('Login aborted: User "%s" is blocked', user.id)
+        abort(403)
+
     # Existing users: Check if agreement is accepted. If not send the terms to user.
-    if user and not user.tc_acceptance_date:
-        if not args.agreement_sign:
-            return render_terms_and_conditions()
+    if user and not has_accepted_terms(user):
+        if not answers_current_terms(args.agreement_sign, args.agreement_version):
+            return render_terms_and_conditions(updated=terms_were_updated(user, args.agreement_sign))
         elif args.agreement_sign == 'signed':
-            user.tc_acceptance_date = datetime.now(timezone.utc)
+            accept_terms(user)
             db.session.commit()
         else:
             logging.warning('Login aborted: User "%s" did not agree to terms, access denied', user.id)
@@ -202,9 +209,6 @@ def oauth2_login():
     if not user.is_active:
         user.is_active = True
         db.session.commit()
-    if user.is_blocked:
-        logging.warning('Login aborted: User "%s" is blocked', user.id)
-        abort(403)
 
     # after successful validation update last_login_ts
     user.last_login_ts = time.time()

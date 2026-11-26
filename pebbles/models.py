@@ -86,6 +86,8 @@ class User(db.Model):
     latest_seen_message_ts = db.Column(db.DateTime)
     workspace_quota = db.Column(db.Integer, default=0)
     tc_acceptance_date = db.Column(db.DateTime)
+    # AGREEMENT_VERSION at the time of acceptance
+    tc_agreement_version = db.Column(db.String(64))
     _annotations = db.Column('annotations', db.Text)
     application_sessions = db.relationship('ApplicationSession', backref='user', lazy='dynamic')
     workspace_memberships = db.relationship("WorkspaceMembership", back_populates="user", lazy='dynamic')

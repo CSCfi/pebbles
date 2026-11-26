@@ -77,7 +77,17 @@
       cursor: pointer;
     }
 
-    button.form-submit-button:hover {
+    .terms-version {
+      font-size: 0.9em;
+      opacity: 0.7;
+    }
+
+    button.form-submit-button:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+
+    button.form-submit-button:hover:enabled {
       background: #830051;
     }
 
@@ -91,15 +101,25 @@
       <h1>{{title}}</h1>
     </div>
     <div class="form">
-      <form action="/oauth2">
-        <p>Before continuing, you need to agree to our
+      <form action="/oauth2" onsubmit="this.querySelector('button').disabled = true">
+        <p>
+          {% if updated %}
+          Our Terms of Use have been updated. To continue, you need to agree to the current
+          {% else %}
+          Before continuing, you need to agree to our
+          {% endif %}
           <a href="{{terms_link}}" target="_blank"> Terms of Use, </a>
           including sections concerning use of
           <a href="{{cookies_link}}" target="_blank"> Cookies </a>
           on this site and
           <a href="{{privacy_link}}" target="_blank"> Privacy Policy.</a>
         </p>
-        <button class="form-submit-button" type="submit" name="agreement_sign" value="signed">
+        {% if version %}
+        <p class="terms-version">Terms version: {{version}}</p>
+        {% endif %}
+        <input type="hidden" name="agreement_sign" value="signed">
+        <input type="hidden" name="agreement_version" value="{{version}}">
+        <button class="form-submit-button" type="submit">
           Agree & Continue
         </button>
       </form>

@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone
 from functools import wraps
 
 from flask import g, abort, current_app
@@ -23,6 +24,27 @@ def verify_password(userid_or_token, password):
         if not g.user.check_password(password):
             return False
     return True
+
+
+def has_accepted_terms(user):
+    if not user.tc_acceptance_date:
+        return False
+    version = current_app.config['AGREEMENT_VERSION']
+    return not version or user.tc_agreement_version == version
+
+
+def answers_current_terms(agreement_sign, agreement_version):
+    return bool(agreement_sign) and (agreement_version or '') == current_app.config['AGREEMENT_VERSION']
+
+
+def terms_were_updated(user, agreement_sign):
+    """For a user being asked to accept: they accepted or answered another version than the current one."""
+    return bool(agreement_sign or (user and user.tc_acceptance_date))
+
+
+def accept_terms(user):
+    user.tc_acceptance_date = datetime.now(timezone.utc)
+    user.tc_agreement_version = current_app.config['AGREEMENT_VERSION'] or None
 
 
 def create_worker():

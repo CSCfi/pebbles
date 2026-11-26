@@ -16,6 +16,14 @@ def test_parse_env_value():
     assert _parse_env_value("5.0f") == "5.0f"
 
 
+def test_agreement_version_from_env_stays_a_string(monkeypatch):
+    from pebbles.config import resolve_configuration_value
+    monkeypatch.setenv('PB_AGREEMENT_VERSION', '2026.10')
+    monkeypatch.setenv('PB_SOME_OTHER_KEY', '2026.10')
+    assert resolve_configuration_value('AGREEMENT_VERSION') == '2026.10'
+    assert resolve_configuration_value('SOME_OTHER_KEY') == 2026.1
+
+
 def test_env_string_to_dict():
     test_data = (
         ('', dict()),

@@ -1,11 +1,23 @@
 import base64
 import json
+from datetime import datetime
+
+import pytest
+from flask import current_app
 
 from sqlalchemy import select
 
 from pebbles.models import User
 from pebbles.models import db
 from tests.conftest import PrimaryData, RequestMaker
+
+
+def login(rmaker, **kwargs):
+    return rmaker.make_request(
+        method='POST',
+        path='api/v1/sessions',
+        data=json.dumps(dict(ext_id='user@example.org', password='user', **kwargs))
+    )
 
 
 def test_deleted_user_cannot_get_token(rmaker: RequestMaker, pri_data: PrimaryData):
@@ -97,50 +109,77 @@ def test_expired_user_cannot_login(rmaker: RequestMaker, pri_data: PrimaryData):
     assert response.json.get('token') is not None
 
 
-def test_user_must_accept_toc(rmaker: RequestMaker, pri_data: PrimaryData):
+@pytest.mark.parametrize('version, stored_version', [('', None), ('v2', 'v2'), ('2026.10', '2026.10')])
+def test_user_must_accept_toc(rmaker: RequestMaker, pri_data: PrimaryData, version, stored_version):
     u = db.session.scalar(select(User).where(User.ext_id == 'user@example.org'))
     u.tc_acceptance_date = None
     db.session.commit()
+    current_app.config['AGREEMENT_VERSION'] = version
 
     # Test that we get a reply with no token and terms_agreed set to false
-    response = rmaker.make_request(
-        method='POST',
-        path='api/v1/sessions',
-        data=json.dumps(dict(
-            ext_id='user@example.org',
-            password='user'
-        ))
-    )
+    response = login(rmaker)
     assert response.status_code == 200
     assert response.json.get('token') is None
     assert response.json.get('terms_agreed') is False
+    assert response.json.get('terms_updated') is False
+    assert response.json.get('agreement_version') == version
 
     # Same user, agreeing with wrong response
-    response = rmaker.make_request(
-        method='POST',
-        path='api/v1/sessions',
-        data=json.dumps(dict(
-            ext_id='user@example.org',
-            password='user',
-            agreement_sign='allrightokay',
-        ))
-    )
+    response = login(rmaker, agreement_sign='allrightokay', agreement_version=version)
     assert response.status_code == 403
 
     # Same user, agreeing to ToC
-    response = rmaker.make_request(
-        method='POST',
-        path='api/v1/sessions',
-        data=json.dumps(dict(
-            ext_id='user@example.org',
-            password='user',
-            agreement_sign='signed',
-        ))
-    )
+    response = login(rmaker, agreement_sign='signed', agreement_version=version)
     assert response.status_code == 200
     assert response.json.get('token') is not None
     u = db.session.scalar(select(User).where(User.ext_id == 'user@example.org'))
     assert u.tc_acceptance_date is not None
+    assert u.tc_agreement_version == stored_version
+
+
+@pytest.mark.parametrize('accepted_version, version, token_expected', [
+    (None, '', True),
+    (None, 'v2', False),
+    ('v2', '', True),
+    ('v2', 'v2', True),
+    ('v1', 'v2', False),
+    ('2026.1', '2026.10', False),
+    ('v2', 'V2', False),
+])
+def test_user_must_accept_updated_toc(
+        rmaker: RequestMaker, pri_data: PrimaryData, accepted_version, version, token_expected):
+    u = db.session.scalar(select(User).where(User.ext_id == 'user@example.org'))
+    u.tc_acceptance_date = datetime(2026, 5, 1)
+    u.tc_agreement_version = accepted_version
+    db.session.commit()
+    current_app.config['AGREEMENT_VERSION'] = version
+
+    response = login(rmaker)
+    assert response.status_code == 200
+    assert bool(response.json.get('token')) is token_expected
+    assert response.json.get('terms_agreed') is token_expected
+    assert response.json.get('terms_updated') is (not token_expected)
+
+    # accepting again clears the requirement
+    assert login(rmaker, agreement_sign='signed', agreement_version=version).json.get('token') is not None
+    assert login(rmaker).json.get('token') is not None
+
+
+@pytest.mark.parametrize('shown_version', [None, '', 'v1'])
+def test_accepting_another_version_of_toc_asks_again(rmaker: RequestMaker, pri_data: PrimaryData, shown_version):
+    u = db.session.scalar(select(User).where(User.ext_id == 'user@example.org'))
+    u.tc_acceptance_date = None
+    db.session.commit()
+    current_app.config['AGREEMENT_VERSION'] = 'v2'
+
+    response = login(rmaker, agreement_sign='signed', agreement_version=shown_version)
+    assert response.status_code == 200
+    assert response.json.get('token') is None
+    assert response.json.get('terms_agreed') is False
+    assert response.json.get('terms_updated') is True
+    assert response.json.get('agreement_version') == 'v2'
+    u = db.session.scalar(select(User).where(User.ext_id == 'user@example.org'))
+    assert u.tc_acceptance_date is None
 
 
 def test_login_with_ext_id_delimiter(rmaker: RequestMaker, pri_data: PrimaryData):

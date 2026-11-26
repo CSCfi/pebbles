@@ -1,5 +1,6 @@
 import logging
 import os as os
+import re
 
 import flask_restful as restful
 from flask import Flask
@@ -55,6 +56,14 @@ def create_app(test_config=None):
     if app.config['DATABASE_PASSWORD']:
         app.config['SQLALCHEMY_DATABASE_URI'] = (app.config['SQLALCHEMY_DATABASE_URI']
                                                  .replace('__PASSWORD__', app.config['DATABASE_PASSWORD']))
+
+    # An unquoted 2026.10 is the number 2026.1 by now, users.tc_agreement_version holds 64 characters,
+    # and the value has to survive a round trip through the terms form unchanged.
+    agreement_version = app.config['AGREEMENT_VERSION']
+    if not isinstance(agreement_version, str) or not re.fullmatch(r'[A-Za-z0-9._-]{0,64}', agreement_version):
+        raise ValueError(
+            'AGREEMENT_VERSION must be a string of at most 64 letters, digits, ".", "_" or "-": %r'
+            % (agreement_version,))
 
     bcrypt.init_app(app)
     db.init_app(app)
