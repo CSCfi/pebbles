@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 import jwt
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.ext.hybrid import hybrid_property, Comparator
 from sqlalchemy.schema import MetaData
 
@@ -486,9 +486,12 @@ class ServiceAnnouncement(db.Model):
     targets = db.Column(db.Text)
     is_enabled = db.Column(db.Boolean, default=False)
     is_public = db.Column(db.Boolean, default=False)
+    is_dismissible = db.Column(db.Boolean, default=True, server_default=text('true'), nullable=False)
     created_at = db.Column(db.DateTime, default=func.now())
+    updated_at = db.Column(db.DateTime, default=func.now(), onupdate=func.now(),
+                           server_default=func.now(), nullable=False)
 
-    def __init__(self, subject, content, level, targets, is_enabled, is_public):
+    def __init__(self, subject, content, level, targets, is_enabled, is_public, is_dismissible=True):
         self.id = uuid.uuid4().hex
         self.subject = subject
         self.content = content
@@ -496,6 +499,7 @@ class ServiceAnnouncement(db.Model):
         self.targets = targets
         self.is_enabled = is_enabled
         self.is_public = is_public
+        self.is_dismissible = is_dismissible
 
 
 class ApplicationTemplate(db.Model):

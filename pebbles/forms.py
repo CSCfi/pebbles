@@ -3,7 +3,7 @@ cause gray hair.
 """
 from flask_wtf import FlaskForm
 from wtforms import BooleanField, StringField, IntegerField
-from wtforms.validators import DataRequired, Email, Length, AnyOf
+from wtforms.validators import DataRequired, Email, Length, AnyOf, NumberRange
 
 from pebbles.models import (
     MAX_EMAIL_LENGTH, MAX_NAME_LENGTH,
@@ -42,10 +42,11 @@ class MessageForm(FlaskForm):
 class ServiceAnnouncementForm(FlaskForm):
     subject = StringField('subject', validators=[DataRequired()])
     content = StringField('content', validators=[DataRequired()])
-    level = IntegerField('level', default=1)
+    level = IntegerField('level', default=1, validators=[NumberRange(min=1, max=4)])
     targets = StringField('targets', validators=[DataRequired()])
     is_enabled = BooleanField('is_enabled', default=False)
     is_public = BooleanField('is_public', default=False)
+    is_dismissible = BooleanField('is_dismissible')
 
 
 class ApplicationTemplateForm(FlaskForm):
