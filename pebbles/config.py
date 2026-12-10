@@ -73,6 +73,7 @@ class BaseConfig:
     ACCESSIBILITY_STATEMENT_URL = 'http://link-to-accessibility-statement'
     CONTACT_EMAIL = 'support@example.org'
     SERVICE_DOCUMENTATION_URL = 'http://link-to-service-documentation'
+    SERVICE_DESCRIPTION_URL = 'http://link-to-service-description'
     SERVICE_ANNOUNCEMENT = ''
 
     # Mail settings
