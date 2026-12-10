@@ -511,6 +511,7 @@ class KubernetesDriverBase(base_driver.ProvisioningDriverBase):
                 server {
                   server_name             _;
                   listen                  8080;
+                  server_tokens           off;
                   location {{ path|d('/', true) }} {
                     proxy_pass http://localhost:{{port}};
                     proxy_set_header Upgrade $http_upgrade;
@@ -530,6 +531,7 @@ class KubernetesDriverBase(base_driver.ProvisioningDriverBase):
                 server {
                   server_name             _;
                   listen                  8080;
+                  server_tokens           off;
                   location {{ path|d('/', true) }} {
                     proxy_pass http://localhost:{{port}};
                     proxy_set_header Upgrade $http_upgrade;
